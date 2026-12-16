@@ -690,9 +690,9 @@ export default function Home() {
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="block text-xs font-medium text-slate-500">Paste Posts or JSON</label>
-                    {importText.trim() && !useGeminiImport && (
+                    {importText.trim() && (
                       <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${parsedImportPreview.length > 0 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                        Detected {parsedImportPreview.length} post{parsedImportPreview.length === 1 ? "" : "s"}
+                        Detected {parsedImportPreview.length} post{parsedImportPreview.length === 1 ? "" : "s"}{useGeminiImport ? " (Gemini will refine on save)" : ""}
                       </span>
                     )}
                   </div>
@@ -705,10 +705,10 @@ export default function Home() {
                   />
                 </div>
 
-                {!useGeminiImport && parsedImportPreview.length > 0 && (
+                {parsedImportPreview.length > 0 && (
                   <div className="bg-white border rounded-md p-3 space-y-2">
                     <p className="text-xs font-semibold text-slate-600">
-                      Preview (showing {Math.min(3, parsedImportPreview.length)} of {parsedImportPreview.length} parsed posts):
+                      Preview (showing {Math.min(3, parsedImportPreview.length)} of {parsedImportPreview.length} detected posts{useGeminiImport ? " — Gemini will clean names, dates & comments on save" : ""}):
                     </p>
                     <div className="space-y-2 max-h-40 overflow-y-auto">
                       {parsedImportPreview.slice(0, 3).map((post, idx) => (
