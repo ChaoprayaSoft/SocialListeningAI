@@ -32,8 +32,8 @@ export default function Home() {
   const [selectedSourceJobs, setSelectedSourceJobs] = useState<string[]>([]);
 
   const [activeTab, setActiveTab] = useState<"SCRAPE" | "ANALYZE" | "BOTH" | "IMPORT">("BOTH");
-  const [importTitle, setImportTitle] = useState("");
   const [importText, setImportText] = useState("");
+  const [useGeminiImport, setUseGeminiImport] = useState(true);
 
   const [resultsLimit, setResultsLimit] = useState(20);
   const [viewOption, setViewOption] = useState("CHRONOLOGICAL");
@@ -137,8 +137,8 @@ export default function Home() {
     reader.onload = () => {
       if (typeof reader.result === "string") {
         setImportText(reader.result);
-        if (!importTitle) {
-          setImportTitle(file.name.replace(/\.(txt|json)$/i, ""));
+        if (!savedUrlTitle) {
+          setSavedUrlTitle(file.name.replace(/\.(txt|json)$/i, ""));
         }
       }
     };
@@ -150,7 +150,9 @@ export default function Home() {
     setError(null);
     if (type === "IMPORT") {
       if (!importText.trim()) return setError("Please paste posts or JSON data to import.");
-      if (parsedImportPreview.length === 0) return setError("No valid posts could be parsed from the pasted content.");
+      if (!useGeminiImport && parsedImportPreview.length === 0) {
+        return setError("No valid posts could be parsed from the pasted content.");
+      }
 
       setIsSubmitting(true);
       setJob(null);
@@ -160,9 +162,11 @@ export default function Home() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            title: importTitle || savedUrlTitle,
+            title: savedUrlTitle,
             sourceUrl: url,
             rawText: importText,
+            useGemini: useGeminiImport,
+            aiModel,
             secretKey,
           }),
         });
@@ -171,7 +175,6 @@ export default function Home() {
         setJobId(data.jobId);
         setJob(data.job);
         setImportText("");
-        setImportTitle("");
         fetchCompletedScrapes();
       } catch (e: unknown) {
         setError(e instanceof Error ? e.message : "Failed to import dataset");
@@ -401,7 +404,7 @@ export default function Home() {
           
           <div className="space-y-6">
             
-            {(activeTab === "SCRAPE" || activeTab === "BOTH") && (
+            {(activeTab === "SCRAPE" || activeTab === "BOTH" || activeTab === "IMPORT") && (
               <div className="p-4 bg-slate-50 rounded-lg space-y-4">
                 <h3 className="font-semibold flex items-center gap-2"><Database size={18} /> Data Source</h3>
                 <div>
@@ -428,27 +431,29 @@ export default function Home() {
                     className="w-full p-2 border rounded-md mb-4"
                   />
                   
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4 bg-white p-3 rounded-md border">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-500 mb-1">✍️ Number of Posts</label>
-                      <input 
-                        type="number" min="1" max="100" 
-                        value={resultsLimit} onChange={(e) => setResultsLimit(parseInt(e.target.value) || 20)}
-                        className="w-full p-2 border rounded-md text-sm"
-                      />
+                  {(activeTab === "SCRAPE" || activeTab === "BOTH") && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4 bg-white p-3 rounded-md border">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-500 mb-1">✍️ Number of Posts</label>
+                        <input 
+                          type="number" min="1" max="100" 
+                          value={resultsLimit} onChange={(e) => setResultsLimit(parseInt(e.target.value) || 20)}
+                          className="w-full p-2 border rounded-md text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-500 mb-1">📜 Sorting Order</label>
+                        <select 
+                          value={viewOption} onChange={(e) => setViewOption(e.target.value)}
+                          className="w-full p-2 border rounded-md text-sm bg-white"
+                        >
+                          <option value="CHRONOLOGICAL">New Posts (Chronological)</option>
+                          <option value="RECENT_ACTIVITY">Newest Activity (Recent Comments)</option>
+                          <option value="TOP_POSTS">Top Posts</option>
+                        </select>
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-500 mb-1">📜 Sorting Order</label>
-                      <select 
-                        value={viewOption} onChange={(e) => setViewOption(e.target.value)}
-                        className="w-full p-2 border rounded-md text-sm bg-white"
-                      >
-                        <option value="CHRONOLOGICAL">New Posts (Chronological)</option>
-                        <option value="RECENT_ACTIVITY">Newest Activity (Recent Comments)</option>
-                        <option value="TOP_POSTS">Top Posts</option>
-                      </select>
-                    </div>
-                  </div>
+                  )}
 
                   <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-end w-full">
                     <input type="text" value={savedUrlTitle} onChange={(e) => setSavedUrlTitle(e.target.value)} placeholder="URL Title" className="w-full sm:flex-1 p-2 border rounded-md text-sm" />
@@ -633,7 +638,7 @@ export default function Home() {
             {activeTab === "IMPORT" && (
               <div className="p-4 bg-slate-50 rounded-lg space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-semibold flex items-center gap-2"><Upload size={18} /> Bulk Paste / File Import to Dataset</h3>
+                  <h3 className="font-semibold flex items-center gap-2"><Upload size={18} /> Bulk Paste / File Import</h3>
                   <label className="text-xs px-3 py-1.5 bg-white hover:bg-slate-100 border rounded-md text-slate-700 font-medium cursor-pointer inline-flex items-center gap-1.5 w-fit">
                     <Upload size={14} /> Upload .txt / .json
                     <input type="file" accept=".txt,.json,text/plain,application/json" onChange={handleImportFileUpload} className="hidden" />
@@ -644,33 +649,48 @@ export default function Home() {
                   Scroll through your Facebook group in the browser, copy a batch of posts (<code>Ctrl+A</code> / <code>Ctrl+C</code>), or paste a JSON array. Posts can also be separated manually with <code>---</code> on its own line.
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Dataset Title (Optional)</label>
+                <div className="bg-white p-3 rounded-md border space-y-3">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
                     <input
-                      type="text"
-                      value={importTitle}
-                      onChange={(e) => setImportTitle(e.target.value)}
-                      placeholder="e.g. Private Group Batch #1"
-                      className="w-full p-2 border rounded-md text-sm bg-white"
+                      type="checkbox"
+                      checked={useGeminiImport}
+                      onChange={(e) => setUseGeminiImport(e.target.checked)}
+                      className="mt-0.5"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">Source Group URL (Optional)</label>
-                    <input
-                      type="url"
-                      value={url}
-                      onChange={(e) => setUrl(e.target.value)}
-                      placeholder="https://www.facebook.com/groups/..."
-                      className="w-full p-2 border rounded-md text-sm bg-white"
-                    />
-                  </div>
+                    <div>
+                      <span className="text-sm font-medium text-slate-700">✨ Clean &amp; Structure with Gemini</span>
+                      <p className="text-xs text-slate-500">
+                        Resolves relative timestamps (e.g. &quot;2h&quot;, &quot;Yesterday&quot;) into exact dates, removes post owner &amp; commenter names, and separates comments into the structured JSON format.
+                      </p>
+                    </div>
+                  </label>
+
+                  {useGeminiImport && (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-500 mb-1">🧠 Select AI Model</label>
+                      {availableModels.length > 0 ? (
+                        <select
+                          value={aiModel}
+                          onChange={(e) => setAiModel(e.target.value)}
+                          className="w-full p-2 border rounded-md text-sm bg-white"
+                        >
+                          {availableModels.map(m => (
+                            <option key={m.name} value={m.name.replace('models/', '')}>
+                              {m.displayName} ({m.name.replace('models/', '')})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <div className="text-xs text-slate-500 italic">Loading models from Google...</div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="block text-xs font-medium text-slate-500">Paste Posts or JSON</label>
-                    {importText.trim() && (
+                    {importText.trim() && !useGeminiImport && (
                       <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${parsedImportPreview.length > 0 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
                         Detected {parsedImportPreview.length} post{parsedImportPreview.length === 1 ? "" : "s"}
                       </span>
@@ -685,7 +705,7 @@ export default function Home() {
                   />
                 </div>
 
-                {parsedImportPreview.length > 0 && (
+                {!useGeminiImport && parsedImportPreview.length > 0 && (
                   <div className="bg-white border rounded-md p-3 space-y-2">
                     <p className="text-xs font-semibold text-slate-600">
                       Preview (showing {Math.min(3, parsedImportPreview.length)} of {parsedImportPreview.length} parsed posts):

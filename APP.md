@@ -14,10 +14,11 @@
 
 **Social Listening AI** is an automated social listening, sentiment analysis, and satisfaction tracking platform. It allows users to scrape public social discussions (specifically Facebook group posts and comments via Apify) and analyze the unstructured data using Google Gemini models.
 
-The system supports three flexible execution pipelines:
+The system supports four flexible execution pipelines:
 1. **Scrape & Analyze:** End-to-end automation from Apify web scraping to webhook callback and Google Gemini report generation.
 2. **Scrape Only:** Collects raw social media data into structured JSON with export options.
 3. **Analyze Previous:** Aggregates and synthesizes data across multiple previously scraped datasets or historical reports into strategic AI summaries.
+4. **Bulk Import:** Imports copy-pasted posts or `.txt`/`.json` files into the dataset (useful for private groups), with optional **Clean & Structure with Gemini** normalization.
 
 ---
 
@@ -34,6 +35,7 @@ flowchart TD
 
     subgraph Backend["Next.js App Router (Node.js API Routes)"]
         ScrapeStart["POST /api/scrape/start"]
+        ScrapeImport["POST /api/scrape/import"]
         WebhookHandler["POST /api/scrape/webhook"]
         JobsAPI["GET/DELETE /api/job/[id] & GET /api/jobs"]
         PresetsAPI["CRUD /api/prompts & /api/urls"]
@@ -54,6 +56,9 @@ flowchart TD
 
     %% Interactions
     UI -->|Start Run with ICIT_SECRET| ScrapeStart
+    UI -->|Import Bulk Text/JSON with ICIT_SECRET| ScrapeImport
+    ScrapeImport -.->|Optional Clean & Structure| Gemini
+    ScrapeImport -->|Save COMPLETED SCRAPE Job| DBJob
     ScrapeStart -->|Create Job| DBJob
     ScrapeStart -->|Start Actor with Webhook URL| Apify
     ScrapeStart -.->|If ANALYZE type| Gemini
@@ -151,6 +156,7 @@ model SavedUrl {
 | Method | Endpoint | Description | Auth / Security |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/scrape/start` | Initiates a scrape or analysis job. Spawns Apify Actor or invokes Gemini directly. | Validates `secretKey === ICIT_SECRET` |
+| `POST` | `/api/scrape/import` | Imports bulk-pasted text or JSON into a `COMPLETED` `SCRAPE` job, with optional Gemini cleaning/structuring. | Validates `secretKey === ICIT_SECRET` |
 | `POST` | `/api/scrape/webhook` | Webhook receiver triggered by Apify upon run completion. Ingests dataset and triggers AI analysis. | Validates `secret === WEBHOOK_SECRET` |
 | `GET` | `/api/job/[id]` | Fetches job status, error details, raw data, or report for polling. | Open internal API |
 | `DELETE` | `/api/job/[id]` | Permanently removes a job record and its associated data. | Open internal API |
@@ -187,6 +193,12 @@ model SavedUrl {
 - Allows selecting one or more previously completed scrape jobs (either raw datasets or prior analysis reports).
 - Allows 1-click **Export Selected to JSON** to merge datasets locally.
 - Bypasses Apify entirely; aggregates all selected scrape data into context and prompts Gemini directly, producing a comparative synthesis report.
+
+### Workflow D: Bulk Import (Manual / Private Group Dataset Collection)
+- Reuses the **Data Source** dropdown/presets to tag the dataset title and source URL.
+- Accepts bulk-pasted Facebook group text, `---`-separated posts, JSON arrays, or uploaded `.txt`/`.json` files.
+- Optionally uses **Clean & Structure with Gemini** to resolve relative timestamps (e.g., `"2h"`, `"Yesterday"`) into exact dates, strip post owner/commenter names and UI chrome, and separate comments into `comments: [{ date, text }]`.
+- Saves the normalized JSON into `Job.rawScrapeData` as a `COMPLETED` `SCRAPE` job for preview, JSON export, or later analysis.
 
 ---
 
@@ -277,6 +289,7 @@ SocialListeningAI/
 │   │   │   ├── prompts/       # Prompt presets CRUD
 │   │   │   │   └── [id]/
 │   │   │   ├── scrape/
+│   │   │   │   ├── import/    # Bulk-paste / JSON dataset importer (+ optional Gemini cleaning)
 │   │   │   │   ├── start/     # Job trigger endpoint (Apify & inline AI)
 │   │   │   │   └── webhook/   # Apify completion webhook handler
 │   │   │   └── urls/          # URL presets CRUD
@@ -285,6 +298,7 @@ SocialListeningAI/
 │   │   ├── layout.tsx         # Root layout & Geist typography configuration
 │   │   └── page.tsx           # Monolithic client dashboard & controller
 │   └── lib/
+│       ├── bulkParser.ts      # Client/server parser for bulk-pasted posts & JSON
 │       └── prisma.ts          # Singleton PrismaClient with pg Pool adapter
 ├── .env                       # Environment credentials (git-ignored)
 ├── next.config.ts             # Security headers & Next.js options
