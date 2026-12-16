@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
-import { Activity, AlertTriangle, Clock, Search, Save, Database, BarChart2, Download, FileText, Wallet, CheckSquare } from "lucide-react";
+import { Activity, AlertTriangle, Clock, Search, Save, Database, BarChart2, Download, FileText, Wallet, CheckSquare, Upload } from "lucide-react";
+import { parseBulkPosts } from "@/lib/bulkParser";
 
 type Prompt = { id: string; title: string; content: string };
 type SavedUrl = { id: string; title: string; url: string };
@@ -30,7 +31,9 @@ export default function Home() {
   const [completedScrapes, setCompletedScrapes] = useState<Job[]>([]);
   const [selectedSourceJobs, setSelectedSourceJobs] = useState<string[]>([]);
 
-  const [activeTab, setActiveTab] = useState<"SCRAPE" | "ANALYZE" | "BOTH">("BOTH");
+  const [activeTab, setActiveTab] = useState<"SCRAPE" | "ANALYZE" | "BOTH" | "IMPORT">("BOTH");
+  const [importTitle, setImportTitle] = useState("");
+  const [importText, setImportText] = useState("");
 
   const [resultsLimit, setResultsLimit] = useState(20);
   const [viewOption, setViewOption] = useState("CHRONOLOGICAL");
@@ -47,7 +50,7 @@ export default function Home() {
   
   const [showSecretModal, setShowSecretModal] = useState(false);
   const [secretKeyInput, setSecretKeyInput] = useState("");
-  const [pendingJobType, setPendingJobType] = useState<"SCRAPE" | "ANALYZE" | "SCRAPE_AND_ANALYZE" | null>(null);
+  const [pendingJobType, setPendingJobType] = useState<"SCRAPE" | "ANALYZE" | "SCRAPE_AND_ANALYZE" | "IMPORT" | null>(null);
   
   const [credits, setCredits] = useState<any>(null);
 
@@ -125,8 +128,59 @@ export default function Home() {
     return () => clearInterval(interval);
   }, [jobId, job?.status]);
 
-  const handleSubmit = async (type: "SCRAPE" | "ANALYZE" | "SCRAPE_AND_ANALYZE", secretKey: string) => {
+  const parsedImportPreview = activeTab === "IMPORT" && importText.trim() ? parseBulkPosts(importText, url) : [];
+
+  const handleImportFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setImportText(reader.result);
+        if (!importTitle) {
+          setImportTitle(file.name.replace(/\.(txt|json)$/i, ""));
+        }
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  const handleSubmit = async (type: "SCRAPE" | "ANALYZE" | "SCRAPE_AND_ANALYZE" | "IMPORT", secretKey: string) => {
     setError(null);
+    if (type === "IMPORT") {
+      if (!importText.trim()) return setError("Please paste posts or JSON data to import.");
+      if (parsedImportPreview.length === 0) return setError("No valid posts could be parsed from the pasted content.");
+
+      setIsSubmitting(true);
+      setJob(null);
+      setJobId(null);
+      try {
+        const res = await fetch("/api/scrape/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: importTitle || savedUrlTitle,
+            sourceUrl: url,
+            rawText: importText,
+            secretKey,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Failed to import dataset");
+        setJobId(data.jobId);
+        setJob(data.job);
+        setImportText("");
+        setImportTitle("");
+        fetchCompletedScrapes();
+      } catch (e: unknown) {
+        setError(e instanceof Error ? e.message : "Failed to import dataset");
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     if ((type === "SCRAPE" || type === "SCRAPE_AND_ANALYZE") && !url) return setError("Please enter a valid URL");
     if ((type === "ANALYZE" || type === "SCRAPE_AND_ANALYZE") && !promptContent) return setError("Please enter a prompt");
     if (type === "ANALYZE" && selectedSourceJobs.length === 0) return setError("Please select at least one scrape job to analyze");
@@ -342,6 +396,7 @@ export default function Home() {
             <button className={`whitespace-nowrap px-4 py-2 font-medium ${activeTab === 'BOTH' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-slate-500'}`} onClick={() => setActiveTab("BOTH")}>Scrape & Analyze</button>
             <button className={`whitespace-nowrap px-4 py-2 font-medium ${activeTab === 'SCRAPE' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-slate-500'}`} onClick={() => setActiveTab("SCRAPE")}>Scrape Only</button>
             <button className={`whitespace-nowrap px-4 py-2 font-medium ${activeTab === 'ANALYZE' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-slate-500'}`} onClick={() => setActiveTab("ANALYZE")}>Analyze Previous</button>
+            <button className={`whitespace-nowrap px-4 py-2 font-medium ${activeTab === 'IMPORT' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-slate-500'}`} onClick={() => setActiveTab("IMPORT")}>Bulk Import</button>
           </div>
           
           <div className="space-y-6">
@@ -575,6 +630,79 @@ export default function Home() {
               </div>
             )}
 
+            {activeTab === "IMPORT" && (
+              <div className="p-4 bg-slate-50 rounded-lg space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <h3 className="font-semibold flex items-center gap-2"><Upload size={18} /> Bulk Paste / File Import to Dataset</h3>
+                  <label className="text-xs px-3 py-1.5 bg-white hover:bg-slate-100 border rounded-md text-slate-700 font-medium cursor-pointer inline-flex items-center gap-1.5 w-fit">
+                    <Upload size={14} /> Upload .txt / .json
+                    <input type="file" accept=".txt,.json,text/plain,application/json" onChange={handleImportFileUpload} className="hidden" />
+                  </label>
+                </div>
+
+                <p className="text-xs text-slate-500">
+                  Scroll through your Facebook group in the browser, copy a batch of posts (<code>Ctrl+A</code> / <code>Ctrl+C</code>), or paste a JSON array. Posts can also be separated manually with <code>---</code> on its own line.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Dataset Title (Optional)</label>
+                    <input
+                      type="text"
+                      value={importTitle}
+                      onChange={(e) => setImportTitle(e.target.value)}
+                      placeholder="e.g. Private Group Batch #1"
+                      className="w-full p-2 border rounded-md text-sm bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Source Group URL (Optional)</label>
+                    <input
+                      type="url"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="https://www.facebook.com/groups/..."
+                      className="w-full p-2 border rounded-md text-sm bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-xs font-medium text-slate-500">Paste Posts or JSON</label>
+                    {importText.trim() && (
+                      <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${parsedImportPreview.length > 0 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                        Detected {parsedImportPreview.length} post{parsedImportPreview.length === 1 ? "" : "s"}
+                      </span>
+                    )}
+                  </div>
+                  <textarea
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
+                    rows={8}
+                    placeholder={"Paste copied Facebook posts here...\n\nOr separate posts with ---\n\nOr paste a JSON array: [{\"date\":\"...\",\"postText\":\"...\"}]"}
+                    className="w-full p-3 border rounded-md text-sm bg-white font-mono"
+                  />
+                </div>
+
+                {parsedImportPreview.length > 0 && (
+                  <div className="bg-white border rounded-md p-3 space-y-2">
+                    <p className="text-xs font-semibold text-slate-600">
+                      Preview (showing {Math.min(3, parsedImportPreview.length)} of {parsedImportPreview.length} parsed posts):
+                    </p>
+                    <div className="space-y-2 max-h-40 overflow-y-auto">
+                      {parsedImportPreview.slice(0, 3).map((post, idx) => (
+                        <div key={idx} className="text-xs p-2 bg-slate-50 rounded border border-slate-100">
+                          <div className="text-slate-400 mb-0.5">{post.date}{post.comments.length > 0 ? ` • ${post.comments.length} comment(s)` : ""}</div>
+                          <div className="text-slate-700 line-clamp-2 whitespace-pre-wrap">{post.postText}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button 
               onClick={() => {
                 setPendingJobType(activeTab === "BOTH" ? "SCRAPE_AND_ANALYZE" : activeTab);
@@ -585,7 +713,7 @@ export default function Home() {
               className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium flex justify-center items-center gap-2 disabled:opacity-50"
             >
               {isSubmitting ? <Clock className="animate-spin" /> : <Search />}
-              {isSubmitting ? 'Processing...' : activeTab === 'SCRAPE' ? 'Start Scraping' : activeTab === 'ANALYZE' ? 'Analyze Selected Data' : 'Scrape & Analyze'}
+              {isSubmitting ? 'Processing...' : activeTab === 'SCRAPE' ? 'Start Scraping' : activeTab === 'ANALYZE' ? 'Analyze Selected Data' : activeTab === 'IMPORT' ? 'Save to Dataset' : 'Scrape & Analyze'}
             </button>
           </div>
         </div>
