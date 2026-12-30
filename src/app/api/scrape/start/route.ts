@@ -32,36 +32,52 @@ export async function POST(req: NextRequest) {
 
     let title = "";
     const dateStr = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Bangkok' });
-    
-    if (type === "ANALYZE") {
-      title = `Analysis ${dateStr}`;
-    } else {
-      const prefix = type === "SCRAPE_AND_ANALYZE" ? "Scrape & Analyze" : "Scrape";
-      const name = urlTitle ? urlTitle : url ? url : "Unknown URL";
-      title = `[${name}] ${prefix} ${dateStr}`;
-    }
-
-    const job = await prisma.job.create({
-      data: {
-        title,
-        type,
-        url: url || null,
-        promptContent: promptContent || null,
-        aiModel,
-        sourceJobIds: sourceJobIds || [],
-        status: type === "ANALYZE" ? "ANALYZING" : "SCRAPING",
-      },
-    });
 
     if (type === "ANALYZE") {
-      // Run Gemini immediately (Inline)
       if (!sourceJobIds || sourceJobIds.length === 0) {
-        throw new Error("Missing source jobs for analysis");
+        return NextResponse.json({ error: "Missing source jobs for analysis" }, { status: 400 });
       }
-      
+
       // Fetch raw data and previous reports from selected jobs
       const sourceJobs = await prisma.job.findMany({
         where: { id: { in: sourceJobIds } }
+      });
+
+      const groupLabels = Array.from(
+        new Set(
+          sourceJobs
+            .map((j) => {
+              const titleMatch = j.title?.match(/^\[([^\]]+)\]/);
+              if (titleMatch?.[1]) return titleMatch[1].trim();
+              if (j.url) return j.url.replace(/\/+$/, "");
+              return null;
+            })
+            .filter((label): label is string => Boolean(label))
+        )
+      );
+
+      if (groupLabels.length === 0) {
+        title = `Analysis ${dateStr}`;
+      } else if (groupLabels.length <= 3) {
+        title = `[${groupLabels.join(", ")}] Analysis ${dateStr}`;
+      } else {
+        title = `[${groupLabels.slice(0, 3).join(", ")} +${groupLabels.length - 3} more] Analysis ${dateStr}`;
+      }
+
+      const uniqueSourceUrls = Array.from(
+        new Set(sourceJobs.map((j) => j.url).filter((u): u is string => Boolean(u)))
+      );
+
+      const job = await prisma.job.create({
+        data: {
+          title,
+          type,
+          url: uniqueSourceUrls.length === 1 ? uniqueSourceUrls[0] : null,
+          promptContent: promptContent || null,
+          aiModel,
+          sourceJobIds,
+          status: "ANALYZING",
+        },
       });
       
       const combinedRawData = sourceJobs
@@ -120,7 +136,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ jobId: job.id, status: "success" });
     }
 
-    // For SCRAPE and SCRAPE_AND_ANALYZE, trigger Apify
+    // For SCRAPE and SCRAPE_AND_ANALYZE, create Job and trigger Apify
+    const prefix = type === "SCRAPE_AND_ANALYZE" ? "Scrape & Analyze" : "Scrape";
+    const name = urlTitle ? urlTitle : url ? url : "Unknown URL";
+    title = `[${name}] ${prefix} ${dateStr}`;
+
+    const job = await prisma.job.create({
+      data: {
+        title,
+        type,
+        url: url || null,
+        promptContent: promptContent || null,
+        aiModel,
+        sourceJobIds: sourceJobIds || [],
+        status: "SCRAPING",
+      },
+    });
+
     const apifyClient = new ApifyClient({ token: process.env.APIFY_API_TOKEN });
     const actorId = process.env.APIFY_ACTOR_ID || "apify/facebook-groups-scraper";
     

@@ -11,6 +11,7 @@ type Job = {
   id: string; 
   title: string;
   type: string;
+  url?: string | null;
   status: string; 
   resultReport?: string;
   rawScrapeData?: string;
@@ -30,6 +31,7 @@ export default function Home() {
   
   const [completedScrapes, setCompletedScrapes] = useState<Job[]>([]);
   const [selectedSourceJobs, setSelectedSourceJobs] = useState<string[]>([]);
+  const [groupFilter, setGroupFilter] = useState<string>("ALL");
 
   const [activeTab, setActiveTab] = useState<"SCRAPE" | "ANALYZE" | "BOTH" | "IMPORT">("BOTH");
   const [importText, setImportText] = useState("");
@@ -318,8 +320,40 @@ export default function Home() {
     );
   };
 
+  const getJobGroupLabel = (scrape: Job): string => {
+    const titleMatch = scrape.title?.match(/^\[([^\]]+)\]/);
+    if (titleMatch?.[1]) return titleMatch[1].trim();
+    if (scrape.url) {
+      const normalized = scrape.url.replace(/\/+$/, "");
+      const matchedUrl = urls.find((u) => u.url.replace(/\/+$/, "") === normalized);
+      return matchedUrl ? matchedUrl.title : normalized;
+    }
+    return "Other / Uncategorized";
+  };
+
+  const rawScrapes = completedScrapes.filter((s) => !!s.rawScrapeData);
+  const groupCounts = rawScrapes.reduce<Record<string, number>>((acc, s) => {
+    const label = getJobGroupLabel(s);
+    acc[label] = (acc[label] || 0) + 1;
+    return acc;
+  }, {});
+  const availableGroupFilters = Object.keys(groupCounts).sort((a, b) => a.localeCompare(b));
+  const filteredRawScrapes =
+    groupFilter === "ALL"
+      ? rawScrapes
+      : rawScrapes.filter((s) => getJobGroupLabel(s) === groupFilter);
+
+  const reportScrapes = completedScrapes.filter((s) => !!s.resultReport);
+  const filteredReportScrapes =
+    groupFilter === "ALL"
+      ? reportScrapes
+      : reportScrapes.filter((s) => {
+          const label = getJobGroupLabel(s);
+          return label === groupFilter || label.split(",").map((x) => x.trim()).includes(groupFilter);
+        });
+
   const handleToggleSelectAllRaw = () => {
-    const rawScrapeIds = completedScrapes.filter(s => !!s.rawScrapeData).map(s => s.id);
+    const rawScrapeIds = filteredRawScrapes.map(s => s.id);
     if (rawScrapeIds.length === 0) return;
 
     const allSelected = rawScrapeIds.every(id => selectedSourceJobs.includes(id));
@@ -486,32 +520,50 @@ export default function Home() {
                   </button>
                 </div>
                 <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-2.5 rounded-md border">
+                    <label className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+                      Filter by Group:
+                    </label>
+                    <select
+                      value={groupFilter}
+                      onChange={(e) => setGroupFilter(e.target.value)}
+                      className="w-full sm:w-72 p-1.5 border rounded-md text-sm bg-white"
+                    >
+                      <option value="ALL">All Groups ({rawScrapes.length})</option>
+                      {availableGroupFilters.map((group) => (
+                        <option key={group} value={group}>
+                          {group} ({groupCounts[group]})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <div>
                     <div className="flex justify-between items-center mb-2 px-1">
                       <div className="flex items-center gap-2">
                         <h4 className="text-sm font-semibold text-slate-600">Raw Scraped Data</h4>
-                        {completedScrapes.filter(s => !!s.rawScrapeData).length > 0 && (
+                        {rawScrapes.length > 0 && (
                           <span className="text-xs text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full font-medium">
-                            {completedScrapes.filter(s => !!s.rawScrapeData).length}
+                            {groupFilter === "ALL" ? filteredRawScrapes.length : `${filteredRawScrapes.length} / ${rawScrapes.length}`}
                           </span>
                         )}
                       </div>
-                      {completedScrapes.filter(s => !!s.rawScrapeData).length > 0 && (
+                      {filteredRawScrapes.length > 0 && (
                         <button
                           type="button"
                           onClick={handleToggleSelectAllRaw}
                           className="text-xs px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-md font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <CheckSquare size={13} className="text-blue-600" />
-                          {completedScrapes.filter(s => !!s.rawScrapeData).map(s => s.id).every(id => selectedSourceJobs.includes(id))
+                          {filteredRawScrapes.map(s => s.id).every(id => selectedSourceJobs.includes(id))
                             ? "Deselect All"
                             : "Select All"}
                         </button>
                       )}
                     </div>
                     <div className="max-h-40 overflow-y-auto border bg-white rounded-md p-2 space-y-1">
-                      {completedScrapes.filter(s => !!s.rawScrapeData).length === 0 ? <p className="text-xs text-slate-400 p-2">No raw data available.</p> : null}
-                      {completedScrapes.filter(s => !!s.rawScrapeData).map(scrape => (
+                      {filteredRawScrapes.length === 0 ? <p className="text-xs text-slate-400 p-2">No raw data available{groupFilter !== "ALL" ? " for this group" : ""}.</p> : null}
+                      {filteredRawScrapes.map(scrape => (
                         <div key={`raw-${scrape.id}`} className="flex items-center justify-between p-2 hover:bg-slate-50 rounded group border border-transparent hover:border-slate-100">
                           <label className="flex items-center gap-3 cursor-pointer flex-1">
                             <input type="checkbox" checked={selectedSourceJobs.includes(scrape.id)} onChange={() => toggleSourceJob(scrape.id)} />
@@ -542,8 +594,8 @@ export default function Home() {
                   <div>
                     <h4 className="text-sm font-semibold text-slate-600 mb-2 px-1">Previous Analysis Reports</h4>
                     <div className="max-h-40 overflow-y-auto border bg-white rounded-md p-2 space-y-1">
-                      {completedScrapes.filter(s => !!s.resultReport).length === 0 ? <p className="text-xs text-slate-400 p-2">No reports available.</p> : null}
-                      {completedScrapes.filter(s => !!s.resultReport).map(scrape => (
+                      {filteredReportScrapes.length === 0 ? <p className="text-xs text-slate-400 p-2">No reports available{groupFilter !== "ALL" ? " for this group" : ""}.</p> : null}
+                      {filteredReportScrapes.map(scrape => (
                         <div key={`report-${scrape.id}`} className="flex items-center justify-between p-2 hover:bg-slate-50 rounded group border border-transparent hover:border-slate-100">
                           <label className="flex items-center gap-3 cursor-pointer flex-1">
                             <input type="checkbox" checked={selectedSourceJobs.includes(scrape.id)} onChange={() => toggleSourceJob(scrape.id)} />
