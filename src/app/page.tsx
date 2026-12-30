@@ -350,17 +350,6 @@ export default function Home() {
       : rawScrapes.filter((s) => selectedGroupFilters.includes(getJobGroupLabel(s)));
 
   const reportScrapes = completedScrapes.filter((s) => !!s.resultReport);
-  const filteredReportScrapes =
-    selectedGroupFilters.length === 0
-      ? reportScrapes
-      : reportScrapes.filter((s) => {
-          const label = getJobGroupLabel(s);
-          const labels = label.split(",").map((x) => x.trim());
-          return (
-            selectedGroupFilters.includes(label) ||
-            labels.some((l) => selectedGroupFilters.includes(l))
-          );
-        });
 
   const handleToggleSelectAllRaw = () => {
     const rawScrapeIds = filteredRawScrapes.map(s => s.id);
@@ -638,8 +627,8 @@ export default function Home() {
                   <div>
                     <h4 className="text-sm font-semibold text-slate-600 mb-2 px-1">Previous Analysis Reports</h4>
                     <div className="max-h-40 overflow-y-auto border bg-white rounded-md p-2 space-y-1">
-                      {filteredReportScrapes.length === 0 ? <p className="text-xs text-slate-400 p-2">No reports available{selectedGroupFilters.length > 0 ? " for the selected group filter" : ""}.</p> : null}
-                      {filteredReportScrapes.map(scrape => (
+                      {reportScrapes.length === 0 ? <p className="text-xs text-slate-400 p-2">No reports available.</p> : null}
+                      {reportScrapes.map(scrape => (
                         <div key={`report-${scrape.id}`} className="flex items-center justify-between p-2 hover:bg-slate-50 rounded group border border-transparent hover:border-slate-100">
                           <label className="flex items-center gap-3 cursor-pointer flex-1">
                             <input type="checkbox" checked={selectedSourceJobs.includes(scrape.id)} onChange={() => toggleSourceJob(scrape.id)} />
