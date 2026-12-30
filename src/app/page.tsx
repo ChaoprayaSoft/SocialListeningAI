@@ -31,7 +31,7 @@ export default function Home() {
   
   const [completedScrapes, setCompletedScrapes] = useState<Job[]>([]);
   const [selectedSourceJobs, setSelectedSourceJobs] = useState<string[]>([]);
-  const [groupFilter, setGroupFilter] = useState<string>("ALL");
+  const [selectedGroupFilters, setSelectedGroupFilters] = useState<string[]>([]);
 
   const [activeTab, setActiveTab] = useState<"SCRAPE" | "ANALYZE" | "BOTH" | "IMPORT">("BOTH");
   const [importText, setImportText] = useState("");
@@ -331,6 +331,12 @@ export default function Home() {
     return "Other / Uncategorized";
   };
 
+  const toggleGroupFilter = (group: string) => {
+    setSelectedGroupFilters((prev) =>
+      prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group]
+    );
+  };
+
   const rawScrapes = completedScrapes.filter((s) => !!s.rawScrapeData);
   const groupCounts = rawScrapes.reduce<Record<string, number>>((acc, s) => {
     const label = getJobGroupLabel(s);
@@ -339,17 +345,21 @@ export default function Home() {
   }, {});
   const availableGroupFilters = Object.keys(groupCounts).sort((a, b) => a.localeCompare(b));
   const filteredRawScrapes =
-    groupFilter === "ALL"
+    selectedGroupFilters.length === 0
       ? rawScrapes
-      : rawScrapes.filter((s) => getJobGroupLabel(s) === groupFilter);
+      : rawScrapes.filter((s) => selectedGroupFilters.includes(getJobGroupLabel(s)));
 
   const reportScrapes = completedScrapes.filter((s) => !!s.resultReport);
   const filteredReportScrapes =
-    groupFilter === "ALL"
+    selectedGroupFilters.length === 0
       ? reportScrapes
       : reportScrapes.filter((s) => {
           const label = getJobGroupLabel(s);
-          return label === groupFilter || label.split(",").map((x) => x.trim()).includes(groupFilter);
+          const labels = label.split(",").map((x) => x.trim());
+          return (
+            selectedGroupFilters.includes(label) ||
+            labels.some((l) => selectedGroupFilters.includes(l))
+          );
         });
 
   const handleToggleSelectAllRaw = () => {
@@ -509,33 +519,67 @@ export default function Home() {
 
             {activeTab === "ANALYZE" && (
               <div className="p-4 bg-slate-50 rounded-lg space-y-4">
-                <div className="flex justify-between items-center">
-                  <h3 className="font-semibold flex items-center gap-2"><Database size={18} /> Select Data to Analyze</h3>
+                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
+                  <div className="flex items-center gap-3">
+                    <h3 className="font-semibold flex items-center gap-2"><Database size={18} /> Select Data to Analyze</h3>
+                    <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${selectedSourceJobs.length > 0 ? "bg-blue-100 text-blue-700" : "bg-slate-200 text-slate-600"}`}>
+                      Selected: {selectedSourceJobs.length} item{selectedSourceJobs.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
                   <button 
                     onClick={handleExportSelectedJson}
                     disabled={selectedSourceJobs.length === 0}
-                    className="text-sm px-3 py-1 bg-white border rounded-md text-slate-700 hover:bg-slate-100 flex items-center gap-1 disabled:opacity-50"
+                    className="text-sm px-3 py-1 bg-white border rounded-md text-slate-700 hover:bg-slate-100 flex items-center gap-1 disabled:opacity-50 w-fit"
                   >
                     <Download size={14} /> Export Selected to JSON
                   </button>
                 </div>
                 <div className="space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-2.5 rounded-md border">
-                    <label className="text-xs font-semibold text-slate-600 whitespace-nowrap">
-                      Filter by Group:
-                    </label>
-                    <select
-                      value={groupFilter}
-                      onChange={(e) => setGroupFilter(e.target.value)}
-                      className="w-full sm:w-72 p-1.5 border rounded-md text-sm bg-white"
-                    >
-                      <option value="ALL">All Groups ({rawScrapes.length})</option>
-                      {availableGroupFilters.map((group) => (
-                        <option key={group} value={group}>
-                          {group} ({groupCounts[group]})
-                        </option>
-                      ))}
-                    </select>
+                  <div className="bg-white p-3 rounded-md border space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-600">
+                        Filter by Group {selectedGroupFilters.length > 0 ? `(${selectedGroupFilters.length} selected)` : "(All)"}:
+                      </span>
+                      {selectedGroupFilters.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGroupFilters([])}
+                          className="text-xs text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
+                        >
+                          Clear Filter
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGroupFilters([])}
+                        className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors cursor-pointer ${
+                          selectedGroupFilters.length === 0
+                            ? "bg-blue-600 text-white border-blue-600"
+                            : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        All Groups ({rawScrapes.length})
+                      </button>
+                      {availableGroupFilters.map((group) => {
+                        const isActive = selectedGroupFilters.includes(group);
+                        return (
+                          <button
+                            key={group}
+                            type="button"
+                            onClick={() => toggleGroupFilter(group)}
+                            className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors cursor-pointer ${
+                              isActive
+                                ? "bg-blue-600 text-white border-blue-600"
+                                : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                            }`}
+                          >
+                            {group} ({groupCounts[group]})
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   <div>
@@ -544,7 +588,7 @@ export default function Home() {
                         <h4 className="text-sm font-semibold text-slate-600">Raw Scraped Data</h4>
                         {rawScrapes.length > 0 && (
                           <span className="text-xs text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full font-medium">
-                            {groupFilter === "ALL" ? filteredRawScrapes.length : `${filteredRawScrapes.length} / ${rawScrapes.length}`}
+                            {selectedGroupFilters.length === 0 ? filteredRawScrapes.length : `${filteredRawScrapes.length} / ${rawScrapes.length}`}
                           </span>
                         )}
                       </div>
@@ -562,7 +606,7 @@ export default function Home() {
                       )}
                     </div>
                     <div className="max-h-40 overflow-y-auto border bg-white rounded-md p-2 space-y-1">
-                      {filteredRawScrapes.length === 0 ? <p className="text-xs text-slate-400 p-2">No raw data available{groupFilter !== "ALL" ? " for this group" : ""}.</p> : null}
+                      {filteredRawScrapes.length === 0 ? <p className="text-xs text-slate-400 p-2">No raw data available{selectedGroupFilters.length > 0 ? " for the selected group filter" : ""}.</p> : null}
                       {filteredRawScrapes.map(scrape => (
                         <div key={`raw-${scrape.id}`} className="flex items-center justify-between p-2 hover:bg-slate-50 rounded group border border-transparent hover:border-slate-100">
                           <label className="flex items-center gap-3 cursor-pointer flex-1">
@@ -594,7 +638,7 @@ export default function Home() {
                   <div>
                     <h4 className="text-sm font-semibold text-slate-600 mb-2 px-1">Previous Analysis Reports</h4>
                     <div className="max-h-40 overflow-y-auto border bg-white rounded-md p-2 space-y-1">
-                      {filteredReportScrapes.length === 0 ? <p className="text-xs text-slate-400 p-2">No reports available{groupFilter !== "ALL" ? " for this group" : ""}.</p> : null}
+                      {filteredReportScrapes.length === 0 ? <p className="text-xs text-slate-400 p-2">No reports available{selectedGroupFilters.length > 0 ? " for the selected group filter" : ""}.</p> : null}
                       {filteredReportScrapes.map(scrape => (
                         <div key={`report-${scrape.id}`} className="flex items-center justify-between p-2 hover:bg-slate-50 rounded group border border-transparent hover:border-slate-100">
                           <label className="flex items-center gap-3 cursor-pointer flex-1">
@@ -785,7 +829,7 @@ export default function Home() {
               className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium flex justify-center items-center gap-2 disabled:opacity-50"
             >
               {isSubmitting ? <Clock className="animate-spin" /> : <Search />}
-              {isSubmitting ? 'Processing...' : activeTab === 'SCRAPE' ? 'Start Scraping' : activeTab === 'ANALYZE' ? 'Analyze Selected Data' : activeTab === 'IMPORT' ? 'Save to Dataset' : 'Scrape & Analyze'}
+              {isSubmitting ? 'Processing...' : activeTab === 'SCRAPE' ? 'Start Scraping' : activeTab === 'ANALYZE' ? `Analyze Selected Data${selectedSourceJobs.length > 0 ? ` (${selectedSourceJobs.length})` : ''}` : activeTab === 'IMPORT' ? 'Save to Dataset' : 'Scrape & Analyze'}
             </button>
           </div>
         </div>
